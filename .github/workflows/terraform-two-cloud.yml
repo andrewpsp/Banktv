@@ -50,16 +50,22 @@ jobs:
         run: |
           set -euo pipefail
           OIDC_TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" | jq -r '.value')
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.aliyuncs.com" | jq -r '.value')
           CREDS=$(aliyun sts AssumeRoleWithOIDC \
             --RegionId "${ALICLOUD_REGION}" \
             --RoleArn "${ALICLOUD_ROLE_ARN}" \
             --OIDCProviderArn "${ALICLOUD_OIDC_PROVIDER_ARN}" \
             --OIDCToken "${OIDC_TOKEN}" \
             --RoleSessionName "gh-tf-plan-${GITHUB_RUN_ID}")
-          echo "ALICLOUD_ACCESS_KEY=$(echo "$CREDS" | jq -r '.Credentials.AccessKeyId')" >> "$GITHUB_ENV"
-          echo "ALICLOUD_SECRET_KEY=$(echo "$CREDS" | jq -r '.Credentials.AccessKeySecret')" >> "$GITHUB_ENV"
-          echo "ALICLOUD_SECURITY_TOKEN=$(echo "$CREDS" | jq -r '.Credentials.SecurityToken')" >> "$GITHUB_ENV"
+          ACCESS_KEY=$(echo "$CREDS" | jq -r '.Credentials.AccessKeyId')
+          SECRET_KEY=$(echo "$CREDS" | jq -r '.Credentials.AccessKeySecret')
+          SECURITY_TOKEN=$(echo "$CREDS" | jq -r '.Credentials.SecurityToken')
+          echo "::add-mask::${ACCESS_KEY}"
+          echo "::add-mask::${SECRET_KEY}"
+          echo "::add-mask::${SECURITY_TOKEN}"
+          echo "ALICLOUD_ACCESS_KEY=${ACCESS_KEY}" >> "$GITHUB_ENV"
+          echo "ALICLOUD_SECRET_KEY=${SECRET_KEY}" >> "$GITHUB_ENV"
+          echo "ALICLOUD_SECURITY_TOKEN=${SECURITY_TOKEN}" >> "$GITHUB_ENV"
       - name: Init & Plan Alibaba Cloud Media Plane
         working-directory: infra/stacks/20-alicloud-media-plane
         env:

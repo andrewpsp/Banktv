@@ -32,17 +32,21 @@ resource "google_service_account_iam_member" "gh_tf_wif_binding" {
 # --- Alibaba Cloud: RAM Role Trusted by GitHub OIDC Provider ---
 
 resource "alicloud_ram_role" "gh_tf_runner" {
-  name = "${var.org_slug}-gh-tf"
+  role_name = "${var.org_slug}-gh-tf"
   assume_role_policy_document = jsonencode({
     Statement = [{
       Action = "sts:AssumeRole"
       Effect = "Allow"
       Principal = {
-        Federated = [alicloud_ram_oidc_provider.github_oidc.arn]
+        Federated = [alicloud_ims_oidc_provider.github_oidc.arn]
       }
       Condition = {
         StringEquals = {
-          "oidc:aud" = "sts.amazonaws.com"
+          "oidc:iss" = "https://token.actions.githubusercontent.com"
+          "oidc:aud" = "sts.aliyuncs.com"
+        }
+        StringLike = {
+          "oidc:sub" = "repo:${var.github_repository}:*"
         }
       }
     }]
@@ -69,21 +73,38 @@ resource "google_iam_workload_identity_pool_provider" "github_oidc" {
   }
   attribute_condition = "assertion.repository == '${var.github_repository}'"
 }
-# --- Alibaba Cloud: OSS State Bucket & RAM OIDC Provider ---
+# --- Alibaba Cloud: OSS State Bucket & IMS OIDC Provider ---
 resource "alicloud_oss_bucket" "tf_state" {
   bucket = "${var.org_slug}-tfstate-${var.alicloud_region}"
-  acl    = "private"
-  versioning {
-    status = "Enabled"
-  }
-  server_side_encryption_rule {
-    sse_algorithm = "AES256"
+
+  lifecycle {
+    ignore_changes = [
+      acl,
+      versioning,
+      server_side_encryption_rule,
+    ]
   }
 }
-resource "alicloud_ram_oidc_provider" "github_oidc" {
+
+resource "alicloud_oss_bucket_acl" "tf_state" {
+  bucket = alicloud_oss_bucket.tf_state.bucket
+  acl    = "private"
+}
+
+resource "alicloud_oss_bucket_versioning" "tf_state" {
+  bucket = alicloud_oss_bucket.tf_state.bucket
+  status = "Enabled"
+}
+
+resource "alicloud_oss_bucket_server_side_encryption" "tf_state" {
+  bucket        = alicloud_oss_bucket.tf_state.bucket
+  sse_algorithm = "AES256"
+}
+
+resource "alicloud_ims_oidc_provider" "github_oidc" {
   oidc_provider_name = "${var.org_slug}-github-oidc"
   issuer_url         = "https://token.actions.githubusercontent.com"
-  client_ids         = ["sts.amazonaws.com"]
-  thumbprints        = ["6938fd4d98bab03faadb97b34396831e3780aea1"]
+  client_ids         = ["sts.aliyuncs.com"]
+  fingerprints       = ["6938fd4d98bab03faadb97b34396831e3780aea1"]
   description        = "OIDC trust root for CI/CD workers assuming Alibaba RAM roles."
 }

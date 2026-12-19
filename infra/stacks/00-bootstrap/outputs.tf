@@ -8,5 +8,5 @@ output "alicloud_state_bucket" {
   value = alicloud_oss_bucket.tf_state.bucket
 }
 output "alicloud_ram_oidc_provider_arn" {
-  value = alicloud_ram_oidc_provider.github_oidc.arn
+  value = alicloud_ims_oidc_provider.github_oidc.arn
 }

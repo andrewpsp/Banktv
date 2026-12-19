@@ -15,6 +15,42 @@ resource "google_storage_bucket" "tf_state" {
     enabled = true
   }
 }
+
+# --- GCP: CI Service Account & WIF Impersonation ---
+
+resource "google_service_account" "gh_tf_runner" {
+  account_id   = "${var.org_slug}-gh-tf"
+  display_name = "GitHub Actions Terraform Runner"
+}
+
+resource "google_service_account_iam_member" "gh_tf_wif_binding" {
+  service_account_id = google_service_account.gh_tf_runner.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github_pool.name}/attribute.repository/${var.github_repository}"
+}
+
+# --- Alibaba Cloud: RAM Role Trusted by GitHub OIDC Provider ---
+
+resource "alicloud_ram_role" "gh_tf_runner" {
+  name = "${var.org_slug}-gh-tf"
+  assume_role_policy_document = jsonencode({
+    Statement = [{
+      Action = "sts:AssumeRole"
+      Effect = "Allow"
+      Principal = {
+        Federated = [alicloud_ram_oidc_provider.github_oidc.arn]
+      }
+      Condition = {
+        StringEquals = {
+          "oidc:aud" = "sts.amazonaws.com"
+        }
+      }
+    }]
+    Version = "1"
+  })
+}
+
+
 resource "google_iam_workload_identity_pool" "github_pool" {
   workload_identity_pool_id = "${var.org_slug}-github-pool"
   display_name              = "GitHub Actions OIDC Pool"

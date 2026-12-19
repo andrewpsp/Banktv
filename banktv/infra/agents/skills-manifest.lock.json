@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0.0",
+  "arcreelCommit": "36ab53c080e1481294b6f2b24610db80268dc92e",
+  "enabledSkills": [
+    "setup-arcreel-skills",
+    "video-workflow",
+    "domain-modeling",
+    "blast-radius",
+    "statechart",
+    "publish-release"
+  ],
+  "gates": {
+    "requirePlanBeforeApply": true,
+    "blockStaticCloudKeys": true,
+    "enforceAgplServiceBoundary": true
+  }
+}

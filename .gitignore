@@ -1,0 +1,12 @@
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Local MCP & IDE secrets
+infra/.mcp.json
+
+# Terraform local state & plans
+**/.terraform/
+**/*.tfstate
+**/*.tfstate.*
+**/tfplan.binary

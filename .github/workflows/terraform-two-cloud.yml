@@ -1,0 +1,88 @@
+name: Terraform Two-Cloud (GCP + Alibaba Cloud)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "infra/**"
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [plan, apply]
+        default: plan
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+jobs:
+  plan-gcp:
+    runs-on: ubuntu-latest
+    environment: gcp-control-plane
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - id: gcp-auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_TF_SERVICE_ACCOUNT }}
+      - name: Init & Plan GCP Control Plane
+        working-directory: infra/stacks/10-gcp-control-plane
+        run: |
+          terraform init -input=false -backend-config="bucket=${{ vars.GCP_STATE_BUCKET }}"
+          terraform validate
+          terraform plan -input=false -out=tfplan.binary
+  plan-alicloud:
+    runs-on: ubuntu-latest
+    environment: alicloud-media-plane
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: Assume Alibaba RAM Role via OIDC
+        env:
+          ALICLOUD_ROLE_ARN: ${{ vars.ALICLOUD_TF_ROLE_ARN }}
+          ALICLOUD_OIDC_PROVIDER_ARN: ${{ vars.ALICLOUD_OIDC_PROVIDER_ARN }}
+          ALICLOUD_REGION: ${{ vars.ALICLOUD_REGION }}
+        run: |
+          set -euo pipefail
+          OIDC_TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" | jq -r '.value')
+          CREDS=$(aliyun sts AssumeRoleWithOIDC \
+            --RegionId "${ALICLOUD_REGION}" \
+            --RoleArn "${ALICLOUD_ROLE_ARN}" \
+            --OIDCProviderArn "${ALICLOUD_OIDC_PROVIDER_ARN}" \
+            --OIDCToken "${OIDC_TOKEN}" \
+            --RoleSessionName "gh-tf-plan-${GITHUB_RUN_ID}")
+          echo "ALICLOUD_ACCESS_KEY=$(echo "$CREDS" | jq -r '.Credentials.AccessKeyId')" >> "$GITHUB_ENV"
+          echo "ALICLOUD_SECRET_KEY=$(echo "$CREDS" | jq -r '.Credentials.AccessKeySecret')" >> "$GITHUB_ENV"
+          echo "ALICLOUD_SECURITY_TOKEN=$(echo "$CREDS" | jq -r '.Credentials.SecurityToken')" >> "$GITHUB_ENV"
+      - name: Init & Plan Alibaba Cloud Media Plane
+        working-directory: infra/stacks/20-alicloud-media-plane
+        env:
+          ALICLOUD_ACCESS_KEY: ${{ env.ALICLOUD_ACCESS_KEY }}
+          ALICLOUD_SECRET_KEY: ${{ env.ALICLOUD_SECRET_KEY }}
+          ALICLOUD_SECURITY_TOKEN: ${{ env.ALICLOUD_SECURITY_TOKEN }}
+          ALICLOUD_REGION: ${{ vars.ALICLOUD_REGION }}
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ vars.ALICLOUD_STATE_BUCKET }}" \
+            -backend-config="region=${{ vars.ALICLOUD_REGION }}"
+          terraform validate
+          terraform plan -input=false -out=tfplan.binary
+  apply-gated:
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply' && github.ref == 'refs/heads/main'
+    needs: [plan-gcp, plan-alicloud]
+    runs-on: ubuntu-latest
+    environment: prod-apply
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: Apply Guard
+        run: |
+          echo "Attach artifact-downloaded tfplan.binary per stack with required reviewer approval."
